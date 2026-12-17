@@ -207,6 +207,7 @@ pub(crate) enum Kind {
     Docker(Empty),
     Ec2(ec2::Settings),
     Modal(modal::Settings),
+    Aliyun(aliyun::Settings),
 }
 
 // Without `deny_unknown_fields`, as `Tables`.
@@ -249,11 +250,15 @@ struct Model {
 
 impl Providers<Kind> {
     fn new(providers: BTreeMap<Name, Kind>) -> Result<Self, String> {
-        let (mut docker, mut remote) = (Vec::new(), Vec::new());
+        let (mut docker, mut non_aliyun_remote) = (Vec::new(), Vec::new());
         for (name, kind) in &providers {
             match kind {
                 Kind::Docker(Empty {}) => docker.push(format!("`{name}`")),
-                Kind::Ec2(_) | Kind::Modal(_) => remote.push(format!("`{name}`")),
+                Kind::Ec2(_) | Kind::Modal(_) => non_aliyun_remote.push(format!("`{name}`")),
+                // Hybrid local Docker (agent/board) + remote Aliyun compute ECS is
+                // explicitly supported: local Docker takes lightweight CPU roles while Aliyun
+                // spawns larger CPU/GPU compute classes on demand within `budget_cny`.
+                Kind::Aliyun(_) => {}
             }
         }
         // Each would be the machine's one engine, under another name, and would list the others'
@@ -268,15 +273,15 @@ impl Providers<Kind> {
             ));
         }
         // A run places each role in the smallest class that fits it, of every provider's, so the
-        // engine's one class beside other providers' would take whichever roles this machine's
-        // memory happens to fit.
+        // engine's one class beside EC2/Modal would take whichever roles this machine's memory
+        // happens to fit.
         if let [local] = &docker[..]
-            && !remote.is_empty()
+            && !non_aliyun_remote.is_empty()
         {
             return Err(format!(
                 "provider {local} is of kind `docker`, beside {}: a machine runs its roles either \
                  on its own engine or on other providers, so keep {local} alone, or remove it",
-                remote.join(" and ")
+                non_aliyun_remote.join(" and ")
             ));
         }
         Ok(Self(providers))

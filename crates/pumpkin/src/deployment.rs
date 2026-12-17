@@ -126,7 +126,7 @@ fn providers(config: &Config, filling: &mut Filling, problems: &mut Vec<Problem>
                 modal::envelope::fill(settings, filling);
                 Vec::new()
             }
-            Kind::Docker(_) => Vec::new(),
+            Kind::Docker(_) | Kind::Aliyun(_) => Vec::new(),
         };
         let named = found.into_iter();
         problems

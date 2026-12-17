@@ -1,0 +1,24 @@
+[package]
+name = "aliyun"
+version.workspace = true
+description = "The Aliyun ECS provider for QuantFleet (GPU & CPU sandboxes with OSS asset/image delivery)"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+engine = { path = "../../crates/engine" }
+provider = { path = "../../crates/provider" }
+schema = { path = "../../crates/schema" }
+stdx = { path = "../../crates/stdx" }
+base64.workspace = true
+jiff.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+toml.workspace = true
+ureq.workspace = true
+webpki-roots.workspace = true
+
+[lints]
+workspace = true

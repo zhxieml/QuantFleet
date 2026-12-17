@@ -10,6 +10,7 @@ use std::process::ExitStatus;
 use std::time::SystemTime;
 
 use docker::{AssetCache, Docker};
+use aliyun::Aliyun;
 use ec2::Ec2;
 use engine::Engine;
 use gateway::{Dialer, Listener};
@@ -388,6 +389,7 @@ enum Offer<'e> {
     Docker(Docker<'e>),
     Ec2(ec2::Settings, BTreeMap<Name, Class>),
     Modal(modal::Settings, BTreeMap<Name, Class>),
+    Aliyun(aliyun::Settings, BTreeMap<Name, Class>),
 }
 
 impl<'e> Offer<'e> {
@@ -407,6 +409,12 @@ impl<'e> Offer<'e> {
                 let classes = settings.classes();
                 Self::Modal(settings, classes)
             }
+            config::Kind::Aliyun(settings) => {
+                let classes = settings
+                    .classes()
+                    .context(format_args!("provider `{name}` settings invalid"))?;
+                Self::Aliyun(settings, classes)
+            }
         };
         Ok(offer)
     }
@@ -414,7 +422,7 @@ impl<'e> Offer<'e> {
     fn classes(&self) -> &BTreeMap<Name, Class> {
         match self {
             Self::Docker(docker) => &docker.ready().classes,
-            Self::Ec2(_, classes) | Self::Modal(_, classes) => classes,
+            Self::Ec2(_, classes) | Self::Modal(_, classes) | Self::Aliyun(_, classes) => classes,
         }
     }
 }
@@ -423,6 +431,7 @@ enum Connected<'e> {
     Docker(Docker<'e>),
     Ec2(Ec2<'e>),
     Modal(Modal<'e>),
+    Aliyun(Aliyun<'e>),
 }
 
 impl<'e> Connected<'e> {
@@ -438,6 +447,9 @@ impl<'e> Connected<'e> {
                     Modal::connect(&settings, &helper, &Workspace::find()?.modal(), pusher)
                 })
                 .map(Self::Modal),
+            Offer::Aliyun(settings, _) => Workspace::find()
+                .and_then(|workspace| Aliyun::connect(&settings, engine, &workspace.aliyun()))
+                .map(Self::Aliyun),
         };
         connected.context(format_args!("reaching provider `{name}` failed"))
     }
@@ -447,6 +459,7 @@ impl<'e> Connected<'e> {
             Self::Docker(docker) => docker,
             Self::Ec2(ec2) => ec2,
             Self::Modal(modal) => modal,
+            Self::Aliyun(aliyun) => aliyun,
         }
     }
 
@@ -459,7 +472,7 @@ impl<'e> Connected<'e> {
     fn pushes(&self) -> bool {
         match self {
             Self::Docker(_) => false,
-            Self::Ec2(_) | Self::Modal(_) => true,
+            Self::Ec2(_) | Self::Modal(_) | Self::Aliyun(_) => true,
         }
     }
 }

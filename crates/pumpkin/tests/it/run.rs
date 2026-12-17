@@ -844,7 +844,7 @@ fn configurations() {
                 |
               9 | [providers.local.podman]
                 |                  ^^^^^^
-              unknown variant `podman`, expected one of `docker`, `ec2`, `modal`
+              unknown variant `podman`, expected one of `docker`, `ec2`, `modal`, `aliyun`
             pumpkin: to run it again: pumpkin run --runs <scratch>/runs --config <scratch>/podman.toml --sandboxd <scratch>/sandboxd <scratch>/workflow/task.star
             $ pumpkin run workflow/task.star --sandboxd sandboxd --runs runs --config context.toml
             exit status: Some(1)

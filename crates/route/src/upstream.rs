@@ -40,7 +40,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(60);
 // that wait: the harness asks for a stream, whose head the provider sends before any of the
 // model's output, so a head this late is a stall as well. A provider that takes none of the
 // request for as long has stalled too. A long response that keeps coming is never cut by it.
-const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+// Extended to 600s to accommodate deep extended-thinking models (e.g. gemini-4-neon-xhigh)
+// that produce 40K-60K reasoning tokens before emitting a non-streaming response head.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// How much of a 400's body the upstream reads before its client hears the head, of an API whose
 /// 400 may refuse the key.
