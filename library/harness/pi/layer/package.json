@@ -1,7 +1,0 @@
-{
-  "name": "pumpkin-harness-pi",
-  "private": true,
-  "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.2.0"
-  }
-}

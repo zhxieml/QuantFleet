@@ -875,17 +875,7 @@ fn library_lints() {
 
 /// The `--arg`s that [`examples`] checks an example with, by its entry file below `examples/`.
 /// An entry file not listed here needs no argument.
-const EXAMPLE_ARGS: &[(&str, &[&str])] = &[
-    ("codex/task.star", &["--arg", "model=model-a"]),
-    ("hypergraph/task.star", &["--arg", "model=model-a"]),
-    (
-        "hypergraph-benchmark/task.star",
-        &["--arg", "model=model-a", "--arg", "budget_microusd=5000000"],
-    ),
-    ("team/codex.star", &["--arg", "model=model-a"]),
-    // So that the GPU runner, which the smoke adds only for a GPU's model, is checked too.
-    ("smoke/task.star", &["--arg", "gpu_model=gpu-a"]),
-];
+const EXAMPLE_ARGS: &[(&str, &[&str])] = &[];
 
 #[test]
 fn examples() {
@@ -907,12 +897,6 @@ fn examples() {
             fs::copy(entry.path(), dest).unwrap();
         }
     }
-    // What `replay/prepare.py` makes of a run's record.
-    fs::create_dir_all(root.join("benchmark-replay")).unwrap();
-    names.extend([
-        "team/codex.star".into(),
-        "hypergraph-benchmark/replay/task.star".into(),
-    ]);
     names.sort();
     for (example, _) in EXAMPLE_ARGS {
         assert!(
@@ -935,23 +919,7 @@ fn examples() {
         &expect![[r#"
             $ pumpkin check assets/task.star
             exit status: Some(0)
-            $ pumpkin check codex/task.star --arg model=model-a
-            exit status: Some(0)
-            $ pumpkin check companions/task.star
-            exit status: Some(0)
             $ pumpkin check hello/task.star
-            exit status: Some(0)
-            $ pumpkin check hypergraph-benchmark/replay/task.star
-            exit status: Some(0)
-            $ pumpkin check hypergraph-benchmark/task.star --arg model=model-a --arg budget_microusd=5000000
-            exit status: Some(0)
-            $ pumpkin check hypergraph/task.star --arg model=model-a
-            exit status: Some(0)
-            $ pumpkin check smoke/task.star --arg gpu_model=gpu-a
-            exit status: Some(0)
-            $ pumpkin check team/codex.star --arg model=model-a
-            exit status: Some(0)
-            $ pumpkin check team/task.star
             exit status: Some(0)"#]],
     );
 }

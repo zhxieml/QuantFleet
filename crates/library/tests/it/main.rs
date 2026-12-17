@@ -12,9 +12,6 @@ mod agy;
 mod claude_code;
 mod codex;
 mod docker;
-mod pi;
-mod qwen_code;
-mod zcode;
 
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;

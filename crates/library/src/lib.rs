@@ -19,9 +19,6 @@
 //! - `context_tokens`: how many tokens the model's context window holds, a positive int.
 //!
 //! A harness that uses either requires it: its own value for a model it doesn't know is a guess.
-//!
-//! `harness/node/` holds no harness: its `node()` gives the image of the Node.js that harnesses
-//! written in JavaScript run on, which their recipes take as a named context.
 
 // The arguments every harness takes are stated once, so that a task picks a harness by naming its
 // function and its own keywords, as Bazel states the attributes its rules share on one page
@@ -41,21 +38,11 @@ macro_rules! files {
 // each named once, and the tests fail if the table and the directory differ.
 /// Each file of the library, by its path below the library's root, such as
 /// `harness/codex/codex.star`, sorted by the paths' bytes.
-pub const FILES: [(&str, &[u8]); 16] = files![
+pub const FILES: [(&str, &[u8]); 6] = files![
     "harness/agy/agy.star",
     "harness/agy/layer/Dockerfile",
     "harness/claude_code/claude_code.star",
     "harness/claude_code/layer/Dockerfile",
     "harness/codex/codex.star",
     "harness/codex/layer/Dockerfile",
-    "harness/node/layer/Dockerfile",
-    "harness/node/node.star",
-    "harness/pi/layer/Dockerfile",
-    "harness/pi/layer/package-lock.json",
-    "harness/pi/layer/package.json",
-    "harness/pi/pi.star",
-    "harness/qwen_code/layer/Dockerfile",
-    "harness/qwen_code/qwen_code.star",
-    "harness/zcode/layer/Dockerfile",
-    "harness/zcode/zcode.star",
 ];
