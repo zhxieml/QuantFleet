@@ -3,3 +3,10 @@
 target/
 /examples/benchmark-replay/
 __pycache__/
+*.pyc
+*.parquet
+quant_fleet/*.toml
+!quant_fleet/*.toml.example
+quant_fleet/*.key
+quant_fleet/tasks/*/assets_manifest.star
+quant_fleet/tasks/*/*_overlay_manifest.star

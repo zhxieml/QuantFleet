@@ -1,0 +1,23 @@
+"""Template for SHA-256 pinned read-only dataset manifests (`assets_manifest.star`).
+
+Copy to `assets_manifest.star` (gitignored) and populate with presigned or internal HTTPS URLs
+pointing to physically separated Tier-1 Dev and Tier-2 Holdout partitions.
+"""
+
+DEV_FILES = [
+    {
+        "path": "train_dev.bin",
+        "url": "https://example.invalid/dev/train_dev.bin",
+        "size": 1,
+        "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    },
+]
+
+HOLDOUT_FILES = [
+    {
+        "path": "holdout.bin",
+        "url": "https://example.invalid/holdout/holdout.bin",
+        "size": 1,
+        "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+    },
+]

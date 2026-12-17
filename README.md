@@ -1,26 +1,60 @@
-# <img src="docs/figures/logo.svg" width="32" alt="Pumpkin logo"> Pumpkin
+# QuantFleet
 
-Pumpkin provides abstraction and orchestration for workflows of agents: one or more commands, such as AI coding agents, each in its own sandbox.
+**Zero-trust, budget-gated multi-agent orchestration for autonomous research**, forked from [FrontierCS/Pumpkin](https://github.com/FrontierCS/Pumpkin) (branch `quantfleet`; upstream `main` is preserved unmodified).
 
-- **Abstraction.** You declare a workflow in [Starlark](docs/language.md): its agents, the functions you grant each, the models each may use, and a final call that returns the run's result.
-- **Orchestration.** Pumpkin runs each sandbox through a [provider](docs/providers.md): Docker, EC2, or [Modal](https://modal.com). It checks each call against its grant, refuses model requests outside a route or once their budget is spent, and ends the agents' work at the workflow's deadline.
-- **Isolation.** Pumpkin gives no sandbox a model provider key or a way to alter the run's record: its model requests go through Pumpkin. Each provider confines its sandboxes' network, and its section of the providers guide says what they can still reach.
+QuantFleet extends Pumpkin's Starlark sandbox runtime with local NVIDIA GPU passthrough, a native Aliyun ECS compute provider with hard RMB budget enforcement, prebaked GPU image fast-starts, and hybrid control-plane / compute-plane placement so autonomous coding agents can iterate on GPU workloads without ever accessing holdout datasets, cloud credentials, or unbounded compute budgets.
 
-![pumpkin evaluates a task's sources to the workflow IR and builds its images. The driver, one process for each run, has a provider create a sandbox for each instance of a role. It writes the record, which no sandbox can alter and which pumpkin wait, ls, and view read.](docs/figures/overview.svg)
+## Architecture: Hybrid Control / Compute Split
 
-## Start
+QuantFleet cleanly separates zero-data agent reasoning (control plane) from ephemeral GPU evaluation (compute plane) behind Pumpkin's authenticated Starlark grant boundary:
 
-Run the [Hello workflow](examples/hello/task.star) on Linux x86-64 with a Docker engine:
-
-```console
-$ git clone https://github.com/FrontierCS/Pumpkin && cd Pumpkin
-$ curl --fail --location --remote-name https://github.com/FrontierCS/Pumpkin/releases/latest/download/pumpkin
-$ curl --fail --location --output .pumpkinversion https://github.com/FrontierCS/Pumpkin/releases/latest/download/pumpkinversion
-$ chmod +x pumpkin
-$ ./pumpkin run examples/hello/task.star --config examples/docker.toml --wait
+```text
+  Control Plane (local Docker, 0 dataset bytes)
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  pumpkin driver  ──►  board.star (shared hypothesis & audit log)    │
+  │        │                                                            │
+  │        ├──► agent role A  ─┐                                        │
+  │        ├──► agent role B  ─┼──► Model Route Proxy (0 keys in box)   │
+  │        └──► agent role C  ─┘    (direct API or loopback agy bridge) │
+  └─────────────────────────┬───────────────────────────────────────────┘
+                            │ Starlark RPC grants (`dev_eval`, `final`)
+                            ▼  (hard `budget_cny` gate + auto-Sweep)
+  Compute Plane (local NVIDIA GPU Docker OR ephemeral Aliyun ECS)
+  ┌─────────────────────────────────────────────────────────────────────┐
+  │  Tier 1: dev_worker (Dev split only, SHA-256 RO OSS assets)         │
+  │    • Ephemeral per-call or lease sandbox (`--network=none`)         │
+  │    • Strict call-count and cumulative-time quotas                   │
+  │                                                                     │
+  │  Tier 2: final_auditor (Holdout split only, unreachable by agents)  │
+  │    • Invoked ONLY by Pumpkin's `final` hook after all agents exit   │
+  │    • Independent verification & immutable run record                │
+  └─────────────────────────────────────────────────────────────────────┘
 ```
 
-It needs two free cores. For an engine other than Docker's `default` context, such as rootless Docker, set `context` in `examples/docker.toml` to the name that `docker context show` prints.
+### Core Framework Capabilities
+
+- **Three-tier physical data isolation.** Agent sandboxes run with `--network=none` and mount zero dataset partitions. Tier-1 evaluation sandboxes mount only read-only SHA-256 verified Dev assets; Tier-2 holdout auditors mount separate Holdout assets and have no agent-callable grant.
+- **Native Aliyun ECS provider (`providers/aliyun/`).** Pure-Rust Aliyun ECS V2 RPC & OSS V1 pre-signing provider supporting:
+  - **Hard RMB budget gate (`budget.rs`):** Refuses new ECS launches once cumulative estimated spend reaches `budget_cny`.
+  - **Prebaked GPU image fast-path (`prebaked_image_id` + `prebaked_docker_image` + `skip_oss_image_upload`):** Launches prewarmed GPU workers in ~20–25 seconds with zero cross-region Docker tarball upload.
+  - **OSS-hosted UserData bootstrap (`userdata.rs`, `oss.rs`):** Keeps ECS UserData compact even when mounting dozens of SHA-256 pinned read-only data assets.
+  - **Spot + On-Demand (`NoSpot`) classes & guaranteed cleanup:** Confines worker egress via `iptables` strictly to the control-plane gateway IP:port and deletes instances automatically via Pumpkin `Sweep`.
+- **Local NVIDIA GPU passthrough (`providers/docker/`).** Detects host GPUs via `nvidia-smi`, advertises a `gpu` sandbox class, and passes `--gpus=device=0` while preserving `--network=none` and SHA-256 read-only assets.
+- **Extended-thinking route support & loopback bridge.** Raises model upstream timeout (`crates/route/`) to `600s` for deep-reasoning turns and includes `quant_fleet/scripts/agy_chat_bridge.py` for OpenAI-compatible loopback routing with automatic prompt compaction.
+- **Shared multi-agent research board (`quant_fleet/board.star`).** Work-phase message board (`post` / `send` / `read`) allowing parallel agent roles to coordinate hypotheses and share postmortems.
+
+## Quickstart
+
+### 1. Build & Verify the Sandbox Runtime (`hello` smoke test)
+
+On Linux x86-64 with Rust (`rust-toolchain.toml`) and Docker:
+
+```console
+$ git clone https://github.com/zhxieml/QuantFleet && cd QuantFleet
+$ git checkout quantfleet
+$ cargo build --release -p pumpkin
+$ ./target/release/pumpkin run examples/hello/task.star --config examples/docker.toml --wait
+```
 
 An agent submits a greeting, and the final call returns its byte and line counts. The run's summary includes this line, where the ID and record path vary:
 
@@ -33,18 +67,52 @@ pumpkin: run <id> finished with a result (bytes=6 lines=1); its record is <path>
 
 <!-- endsnapshot -->
 
-To inspect the run, open the URL that `./pumpkin view --runs .pumpkin/runs` prints. For your own tasks, [pin a release](docs/running.md#installing) the same way in a repository of their own.
+Inspect any run record in a browser with `./target/release/pumpkin view --runs .pumpkin/runs`.
 
-## Documentation
+### 2. Deploy Hybrid Control-Plane + Ephemeral Aliyun GPU Compute
 
-- **Write a task.** Adapt one of the [examples](examples/README.md). Define [roles and grants](docs/workflows.md) in [Starlark](docs/language.md). Give a role access to models through a [route](docs/models.md#a-route).
-- **Run and inspect a task.** Configure [sandbox providers](docs/providers.md) and [model upstreams and prices](docs/models.md#upstreams-and-prices). [Start and follow a run](docs/running.md), then inspect its [record](docs/record.md).
-- **Develop Pumpkin.** Start with the [architecture](docs/architecture.md) to find the code behind a run, and [AGENTS.md](AGENTS.md) for the commands a change needs. See [coding style](docs/dev/style.md), [testing](docs/dev/testing.md), [writing](docs/dev/writing.md), and [preparing a change for review](docs/dev/review.md).
+1. **Bootstrap the control-plane host** (Docker CE, containerd-snapshotter, `.pumpkin/bin`, gateway IPs):
+   ```console
+   $ bash quant_fleet/scripts/setup_control_plane.sh
+   ```
+2. **Optional — start the loopback model bridge** (`127.0.0.1:8000`, keeping credentials outside sandboxes):
+   ```console
+   $ python3 quant_fleet/scripts/agy_chat_bridge.py --port 8000 --key-file /opt/agy_bridge/bridge.key
+   ```
+3. **Optional — snapshot a prebaked Aliyun GPU image** for fast cold starts:
+   ```console
+   $ python3 quant_fleet/scripts/bake_aliyun_gpu_image.py --region cn-shanghai --instance-id i-xxxx --dry-run
+   ```
+4. **Configure your host TOML** from [quant_fleet/aliyun_hybrid_budget.toml.example](quant_fleet/aliyun_hybrid_budget.toml.example) (or [quant_fleet/aliyun_docker_gpu.toml.example](quant_fleet/aliyun_docker_gpu.toml.example) for single-host NVIDIA Docker).
+5. **Adapt the 3-tier Starlark workflow template** in [quant_fleet/tasks/template/](quant_fleet/tasks/template/README.md) to your own datasets and evaluation scripts, then validate and run:
+   ```console
+   $ pumpkin check quant_fleet/tasks/template/task.star --config quant_fleet/aliyun_hybrid_budget.toml
+   $ pumpkin run quant_fleet/tasks/template/task.star --config quant_fleet/aliyun_hybrid_budget.toml --arg budget=6 --wait
+   ```
 
-The [glossary](docs/glossary.md) defines Pumpkin's terms.
+## Repository Layout
 
-## Contributing
+```text
+QuantFleet/
+├── providers/
+│   ├── aliyun/          # Native Aliyun ECS provider (ECS/OSS signing, RMB budget gate, prebaked fast-path, Sweep)
+│   └── docker/          # Local Docker provider with NVIDIA GPU detection & passthrough
+├── crates/              # Core Pumpkin L1 runtime, Starlark compiler, 600s model route proxy, immutable record store
+├── library/harness/     # Bundled coding-agent harnesses: agy, claude_code, codex
+├── quant_fleet/         # QuantFleet L2 orchestration layer (see quant_fleet/README.md)
+│   ├── board.star       # Shared multi-agent hypothesis & postmortem board
+│   ├── scripts/         # agy_chat_bridge.py, bake_aliyun_gpu_image.py, setup_control_plane.sh
+│   └── tasks/template/  # Generic three-tier zero-trust workflow template
+├── examples/            # Minimal local Docker verification tasks (`hello/`, `assets/`)
+├── QUANTFLEET_FORK.md   # Engineering changelog vs. upstream FrontierCS/Pumpkin
+└── docs/                # Upstream Pumpkin Starlark, provider, workflow, and architecture guides
+```
 
-Write an issue so that someone can start the work from it. Keep each PR focused on one change. Title and describe it as the [review guide](docs/dev/review.md) says.
+## Documentation & Attribution
 
-Disclose AI assistance with the `AI-assisted:` trailer that [AGENTS.md](AGENTS.md) describes. An agent may draft an issue or a PR, but you open it yourself, after reading and editing the draft. Be prepared to explain any code you submit.
+- **Fork Engineering Log:** [QUANTFLEET_FORK.md](QUANTFLEET_FORK.md)
+- **QuantFleet L2 Workspace Guide:** [quant_fleet/README.md](quant_fleet/README.md)
+- **Three-Tier Workflow Template:** [quant_fleet/tasks/template/README.md](quant_fleet/tasks/template/README.md)
+- **Upstream Pumpkin Guides:** [Starlark Language](docs/language.md), [Workflows](docs/workflows.md), [Providers](docs/providers.md), [Model Routes](docs/models.md), [Architecture](docs/architecture.md), and [Glossary](docs/glossary.md)
+
+QuantFleet is forked from [FrontierCS/Pumpkin](https://github.com/FrontierCS/Pumpkin). All core sandbox confinement, Starlark IR, and immutable run-record mechanisms remain credited to the Pumpkin authors.

@@ -1,0 +1,17 @@
+# Example local Docker configuration for a Linux x86-64 NVIDIA GPU host.
+# Keep API keys on the host only; Pumpkin routes model traffic without mounting keys into sandboxes.
+
+[docker]
+context = "default"
+
+[providers.local.docker]
+
+# Example model upstream (uncomment and configure for your model provider):
+# [upstreams.anthropic]
+# url = "https://api.anthropic.com/v1"
+# key_file = "anthropic.key"
+#
+# [[upstreams.anthropic.models]]
+# name = "claude-sonnet-4-6"
+# upstream_name = "claude-sonnet-4-6"
+# usd_per_mtok = { input = 3.0, output = 15.0 }

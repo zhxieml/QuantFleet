@@ -1,0 +1,61 @@
+# QuantFleet Hybrid Control / Compute Configuration (Local Docker + Budget-Gated Aliyun ECS)
+#
+# 1. Control Plane (`control_plane.docker`): runs `pumpkin`, isolated coding agents, and the shared
+#    `board` container locally with zero dataset access and loopback model routing.
+# 2. Compute Plane (`remote_compute.aliyun`): launches ephemeral Spot or On-Demand (`NoSpot`) CPU/GPU
+#    sandboxes on demand under a hard `budget_cny` ceiling, with automatic `Sweep` teardown.
+# Tip: Run `quant_fleet/scripts/setup_control_plane.sh` once on the control-plane host.
+
+[docker]
+context = "default"
+
+[gateway]
+private = "172.20.1.1:7433"              # Control-plane VPC IP (printed by setup_control_plane.sh)
+
+[upstreams.local_bridge]
+url = "http://127.0.0.1:8000/v1"         # Direct loopback to agy_chat_bridge.py or OpenAI proxy
+key_file = "/opt/agy_bridge/bridge.key"
+models = [
+  { name = "gemini-4-neon-high", upstream_name = "gemini-4-neon-high" },
+  { name = "gemini-4-neon-xhigh", upstream_name = "gemini-4-neon-xhigh" },
+]
+
+[providers.control_plane.docker]
+
+[providers.remote_compute.aliyun]
+region = "cn-shanghai"
+zone = "cn-shanghai-m"
+vswitch_id = "vsw-xxxxxxxxxxxxxxxxxxxx"
+security_group_id = "sg-xxxxxxxxxxxxxxxxxxxx"
+image_id = "ubuntu_24_04_x64_20G_alibase_20261123.vhd"
+oss_bucket = "<your-oss-bucket>"
+gateway_dial = "<control-plane-eip>:7433" # Public EIP (or WireGuard IP) reachable by worker ECS
+budget_cny = 400.0
+# Enable once GPU classes define `prebaked_image_id` + `prebaked_docker_image` (0 B upload, ~21s boot):
+# skip_oss_image_upload = true
+
+[providers.remote_compute.aliyun.classes.cpu_worker]
+instance_type = "ecs.e-c1m2.2xlarge"
+vcpus = 8
+memory_mib = 16384
+cny_per_hour = 0.50
+
+[providers.remote_compute.aliyun.classes.gpu_spot]
+instance_type = "ecs.gn7i-c16g1.4xlarge"
+# Set `spot_strategy = "NoSpot"` if Spot capacity is unavailable in your target zone.
+# prebaked_image_id = "m-xxxxxxxxxxxxxxxxxxxx"      # From quant_fleet/scripts/bake_aliyun_gpu_image.py
+# prebaked_docker_image = "qf_prewarm_gpu:latest"   # Skip large cross-region Docker tarball upload
+vcpus = 16
+memory_mib = 58368
+gpu_model = "NVIDIA A10"
+cny_per_hour = 3.53
+
+[providers.remote_compute.aliyun.classes.gpu_ondemand]
+instance_type = "ecs.gn7i-c16g1.4xlarge"
+spot_strategy = "NoSpot"
+# prebaked_image_id = "m-xxxxxxxxxxxxxxxxxxxx"
+# prebaked_docker_image = "qf_prewarm_gpu:latest"
+vcpus = 16
+memory_mib = 58368
+gpu_model = "NVIDIA A10"
+cny_per_hour = 10.30
