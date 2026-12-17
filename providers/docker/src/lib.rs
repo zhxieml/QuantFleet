@@ -18,9 +18,10 @@
 //! ([`engine::Security::rootless`]).
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use std::path::Path;
 use std::process::Output;
+use std::time::Duration;
 
 pub use assets::AssetCache;
 use engine::{ContextName, Engine, REMOVE_TIMEOUT, confinement, docker, docker_to, fix_reported};
@@ -28,11 +29,11 @@ use provider::{
     Assets, Console, Create, Created, Creator, HeldAsset, ImageRef, Listed, Meeting, Provider,
     PublishError, Ready, Reservation, Role, RunTag, SandboxId, SandboxdRef, Sweep, Undeleted,
 };
-use schema::ir::{Image, Name};
+use schema::ir::{Gpu, GpuModel, Image, Name};
 use schema::sandbox::{SANDBOXCTL_PATH, SANDBOXD_PATH, SOCKET_NAME, SocketDial};
 use schema::workflow::{Class, Offers};
 use serde_json::json;
-use stdx::process::{Bound, Failure};
+use stdx::process::{self, Bound, Echo, Environment, Failure, Run, printed};
 use stdx::{Context, Deadline};
 
 use crate::cpus::Cpus;
@@ -40,9 +41,16 @@ use crate::cpus::Cpus;
 mod assets;
 mod cpus;
 
-/// The name of the provider's one class of sandbox, a container on the engine's host, which
+/// The name of the provider's CPU-only class of sandbox, a container on the engine's host, which
 /// gives a role as many CPUs as the provider gives sandboxes, and as much memory as the host has.
 const CLASS: Name = Name::from_static("container");
+
+/// The name of the provider's 1-GPU class of sandbox, offered when `nvidia-smi` reports a host GPU.
+const GPU_CLASS: Name = Name::from_static("gpu");
+
+const GPU_DETECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+const ONE_GPU: NonZeroU32 = NonZeroU32::new(1).unwrap();
 
 const STARTUP_SECONDS: NonZeroU64 = NonZeroU64::new(540).unwrap();
 
@@ -101,9 +109,13 @@ impl<'e> Docker<'e> {
             companions: false,
             assets: true,
         };
+        let gpu_offers = detect_host_gpu().map(|gpu| Offers {
+            gpu: Some(gpu),
+            ..offers.clone()
+        });
         Ok(Self {
             engine,
-            ready: ready(report, offers),
+            ready: ready(report, offers, gpu_offers),
             cpus,
             assets,
         })
@@ -241,15 +253,44 @@ impl Creator<SocketDial> for Docker<'_> {
     }
 }
 
-fn ready(report: &engine::Report, offers: Offers) -> Ready {
-    let class = Class {
-        offers,
-        startup_seconds: STARTUP_SECONDS,
-        usd_per_hour: None,
-    };
+fn detect_host_gpu() -> Option<Gpu> {
+    let mut nvidia_smi = process::command("nvidia-smi", Environment::Inherited);
+    nvidia_smi.args(["--query-gpu=name", "--format=csv,noheader"]);
+    let how = Run::new(Bound::Within(GPU_DETECT_TIMEOUT), Echo::Silent);
+    let names = printed(process::run(&mut nvidia_smi, how).ok()?).ok()?;
+    let model = names
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .and_then(|name| GpuModel::try_from(name.to_owned()).ok())?;
+    Some(Gpu {
+        count: ONE_GPU,
+        model,
+    })
+}
+
+fn ready(report: &engine::Report, offers: Offers, gpu_offers: Option<Offers>) -> Ready {
+    let mut classes = BTreeMap::from([(
+        CLASS,
+        Class {
+            offers,
+            startup_seconds: STARTUP_SECONDS,
+            usd_per_hour: None,
+        },
+    )]);
+    if let Some(gpu_offers) = gpu_offers {
+        classes.insert(
+            GPU_CLASS,
+            Class {
+                offers: gpu_offers,
+                startup_seconds: STARTUP_SECONDS,
+                usd_per_hour: None,
+            },
+        );
+    }
     Ready {
         report: json!(report),
-        classes: BTreeMap::from([(CLASS, class)]),
+        classes,
     }
 }
 
@@ -261,8 +302,7 @@ fn create_args(create: &Create, dial: &SocketDial, cpus: &Cpus) -> Result<Vec<St
         name: sandbox_name,
         role,
         instance,
-        // The provider has one class (`CLASS`), so every container is of it.
-        class: _,
+        class,
         image,
         assets,
         sandboxd,
@@ -297,6 +337,9 @@ fn create_args(create: &Create, dial: &SocketDial, cpus: &Cpus) -> Result<Vec<St
         format!("--label={ROLE_LABEL}={name}"),
         "--network=none".to_owned(),
     ];
+    if *class == GPU_CLASS {
+        args.push("--gpus=device=0".to_owned());
+    }
     args.extend(confinement(*user, *resources));
     let share = cpus::share(cpus, run, name, *instance)?;
     args.push(format!("--cpuset-cpus={share}"));
